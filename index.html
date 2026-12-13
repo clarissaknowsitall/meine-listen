@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Geschenke">
+<meta name="theme-color" content="#c8553d">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Geschenkideen</title>
+<style>
+:root{--bg:#faf7f2;--card:#fff;--ink:#2b2622;--mute:#8a8178;--acc:#c8553d;--line:#ece6dd;--ok:#4f8a5b;--warn:#d9922b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;background:var(--bg);padding:calc(14px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);z-index:5}
+header h1{font-size:20px;margin:0;flex:1}
+header button.back{background:none;border:0;color:var(--acc);font-size:16px;padding:4px 0}
+main{padding:14px 16px;max-width:640px;margin:0 auto}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;background:none;border:0;padding:12px 4px 10px;font-size:12px;color:var(--mute)}
+nav button.on{color:var(--acc);font-weight:600}
+nav button span{display:block;font-size:20px}
+.card{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+.sub{color:var(--mute);font-size:13px}
+.tap{cursor:pointer}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:15px}
+.btn.ghost{background:#fff;color:var(--acc);border:1px solid var(--acc)}
+.btn.small{padding:6px 10px;font-size:13px}
+.btn.danger{background:#fff;color:#b33;border:1px solid #e3b5b5}
+input,textarea,select{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;margin:4px 0 8px}
+label{font-size:13px;color:var(--mute)}
+h2{font-size:15px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 8px}
+.chip{display:inline-block;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 10px;font-size:13px;margin:3px 4px 0 0;color:var(--mute)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.badge{font-size:12px;border-radius:999px;padding:3px 9px;background:#eee;color:var(--mute)}
+.badge.soon{background:#fbe9d0;color:#9a5b0b}
+.badge.planned{background:#e3edf8;color:#2b5d92}
+.badge.bought{background:#dff0e3;color:var(--ok)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.seg button{flex:1;background:none;border:0;padding:8px 4px;font-size:14px;color:var(--mute)}
+.seg button.on{background:var(--acc);color:#fff}
+.empty{text-align:center;color:var(--mute);padding:30px 10px}
+.fab{position:fixed;right:16px;bottom:calc(86px + env(safe-area-inset-bottom));width:52px;height:52px;border-radius:50%;background:var(--acc);color:#fff;border:0;font-size:28px;box-shadow:0 3px 8px rgba(0,0,0,.25);z-index:7}
+.idea.done .t{text-decoration:line-through;color:var(--mute)}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<header id="hdr"></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+"use strict";
+const KEY = "giftideas.v1";
+const uid = () => Math.random().toString(36).slice(2, 10);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const MONTHS = ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+
+// ---------- data ----------
+// people: {id,name,bday:"MM-DD"|"",byear:number|null,notes}
+// ideas: {id,personId,text,link,listIds:[],status:"idea"|"planned"|"bought",birthday:bool}
+// lists: {id,name,entries:{[personId]:"card"|"gift"}}
+let db;
+function load() {
+  try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
+  if (!db || !db.people) db = { people: [], ideas: [], lists: [] };
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { alert("Speichern fehlgeschlagen: " + e.message); } }
+load();
+
+// ---------- helpers ----------
+const person = id => db.people.find(p => p.id === id);
+function nextBday(p) {
+  if (!p.bday) return null;
+  const [m, d] = p.bday.split("-").map(Number);
+  const now = new Date(); now.setHours(0,0,0,0);
+  let dt = new Date(now.getFullYear(), m - 1, d);
+  if (dt < now) dt = new Date(now.getFullYear() + 1, m - 1, d);
+  const days = Math.round((dt - now) / 864e5);
+  const age = p.byear ? dt.getFullYear() - p.byear : null;
+  return { dt, days, age };
+}
+const fmtBday = p => p.bday ? (+p.bday.split("-")[1]) + ". " + MONTHS[+p.bday.split("-")[0] - 1] + (p.byear ? " " + p.byear : "") : "";
+const statusLabel = { idea: "Idee", planned: "Geplant", bought: "Gekauft" };
+const nextStatus = { idea: "planned", planned: "bought", bought: "idea" };
+
+// ---------- navigation ----------
+let view = { tab: "upcoming", stack: [] }; // stack entries: {t:"person"|"list", id}
+function go(tab) { view = { tab, stack: [] }; render(); window.scrollTo(0, 0); }
+function push(t, id) { view.stack.push({ t, id }); render(); window.scrollTo(0, 0); }
+function back() { view.stack.pop(); render(); }
+
+function render() {
+  const top = view.stack[view.stack.length - 1];
+  const hdr = document.getElementById("hdr"), app = document.getElementById("app");
+  const tabs = [["upcoming","🎂","Geburtstage"],["people","👥","Personen"],["lists","🎁","Listen"],["more","⚙️","Mehr"]];
+  document.getElementById("nav").innerHTML = tabs.map(([k,i,l]) =>
+    `<button class="${view.tab===k?"on":""}" onclick="go('${k}')"><span>${i}</span>${l}</button>`).join("");
+  let title = {upcoming:"Nächste Geburtstage",people:"Personen",lists:"Listen",more:"Backup & Erinnerung"}[view.tab];
+  let html = "";
+  let showBack = false;
+  if (top && top.t === "person" && person(top.id)) { showBack = true; title = person(top.id).name; html = personView(top.id); }
+  else if (top && top.t === "list" && db.lists.find(l => l.id === top.id)) { showBack = true; title = db.lists.find(l => l.id === top.id).name; html = listView(top.id); }
+  else if (view.tab === "upcoming") html = upcomingView();
+  else if (view.tab === "people") html = peopleView();
+  else if (view.tab === "lists") html = listsView();
+  else html = moreView();
+  hdr.innerHTML = (showBack ? `<button class="back" onclick="back()">‹ Zurück</button>` : "") + `<h1>${esc(title)}</h1>`;
+  app.innerHTML = html;
+}
+
+// ---------- views ----------
+function upcomingView() {
+  const rows = db.people.map(p => ({ p, n: nextBday(p) })).filter(x => x.n).sort((a, b) => a.n.days - b.n.days);
+  if (!rows.length) return `<div class="empty">Noch keine Geburtstage.<br>Lege unter „Personen“ jemanden mit Geburtstag an.</div>`;
+  return rows.map(({ p, n }) => {
+    const soon = n.days <= 28;
+    const open = db.ideas.filter(i => i.personId === p.id && i.birthday && i.status !== "bought").length;
+    return `<div class="card tap" onclick="push('person','${p.id}')"><div class="row">
+      <div class="grow"><b>${esc(p.name)}</b>${n.age ? ` <span class="sub">wird ${n.age}</span>` : ""}
+      <div class="sub">${n.dt.getDate()}. ${MONTHS[n.dt.getMonth()]} · ${open} offene Geburtstagsidee${open===1?"":"n"}</div></div>
+      <span class="badge ${soon?"soon":""}">${n.days===0?"heute":n.days===1?"morgen":"in "+n.days+" T"}</span></div></div>`;
+  }).join("");
+}
+
+function peopleView() {
+  const ppl = [...db.people].sort((a, b) => a.name.localeCompare(b.name));
+  return `<div class="card"><label>Neue Person</label>
+    <input id="np" placeholder="Name" autocomplete="off">
+    <button class="btn" onclick="addPerson()">Person hinzufügen</button></div>` +
+    (ppl.length ? ppl.map(p => {
+      const c = db.ideas.filter(i => i.personId === p.id).length;
+      return `<div class="card tap" onclick="push('person','${p.id}')"><div class="row"><div class="grow"><b>${esc(p.name)}</b>
+        <div class="sub">${p.bday ? "🎂 " + fmtBday(p) + " · " : ""}${c} Idee${c===1?"":"n"}</div></div><span class="sub">›</span></div></div>`;
+    }).join("") : `<div class="empty">Noch niemand angelegt.</div>`);
+}
+function addPerson() {
+  const el = document.getElementById("np"); const name = el.value.trim();
+  if (!name) return;
+  const p = { id: uid(), name, bday: "", byear: null, notes: "" };
+  db.people.push(p); save(); push("person", p.id);
+}
+
+function personView(id) {
+  const p = person(id);
+  const [bm, bd] = p.bday ? p.bday.split("-") : ["", ""];
+  const ideas = db.ideas.filter(i => i.personId === id);
+  const monthOpts = `<option value="">–</option>` + MONTHS.map((m, i) => `<option value="${i+1}" ${+bm===i+1?"selected":""}>${m}</option>`).join("");
+  const listOpts = db.lists.length ? "" : "";
+  return `<div class="card">
+    <label>Name</label><input value="${esc(p.name)}" onchange="upd('${id}','name',this.value)">
+    <label>Geburtstag (Tag · Monat · Jahr optional)</label>
+    <div class="row"><input id="bd" type="number" inputmode="numeric" min="1" max="31" placeholder="Tag" value="${bd?+bd:""}" onchange="setBday('${id}')">
+    <select id="bm" onchange="setBday('${id}')">${monthOpts}</select>
+    <input id="by" type="number" inputmode="numeric" placeholder="Jahr" value="${p.byear||""}" onchange="setBday('${id}')"></div>
+    <label>Notizen (Größen, Geschmack, …)</label><textarea rows="2" onchange="upd('${id}','notes',this.value)">${esc(p.notes)}</textarea>
+  </div>
+  <h2>Geschenkideen</h2>
+  <div class="card"><input id="ni" placeholder="Neue Geschenkidee" autocomplete="off">
+    <input id="nl" placeholder="Link (optional)" autocomplete="off" inputmode="url">
+    <button class="btn" onclick="addIdea('${id}')">Idee hinzufügen</button></div>
+  ${ideas.length ? ideas.map(i => ideaCard(i)).join("") : `<div class="empty">Noch keine Ideen. Sammle sie übers Jahr.</div>`}
+  <div style="margin-top:20px"><button class="btn danger" onclick="delPerson('${id}')">Person löschen</button></div>`;
+}
+function ideaCard(i) {
+  const chips = [`<span class="chip ${i.birthday?"on":""}" onclick="event.stopPropagation();toggleTag('${i.id}','birthday')">🎂 Geburtstag</span>`]
+    .concat(db.lists.map(l => `<span class="chip ${i.listIds.includes(l.id)?"on":""}" onclick="event.stopPropagation();toggleTag('${i.id}','${l.id}')">${esc(l.name)}</span>`)).join("");
+  return `<div class="card idea ${i.status==="bought"?"done":""}"><div class="row">
+    <div class="grow"><div class="t">${esc(i.text)}</div>${i.link ? `<div class="sub"><a href="${esc(i.link)}" target="_blank" rel="noopener">link</a></div>` : ""}</div>
+    <span class="badge ${i.status}" onclick="cycle('${i.id}')">${statusLabel[i.status]}</span>
+    <button class="btn danger small" onclick="delIdea('${i.id}')">✕</button></div>
+    <div>${chips}</div></div>`;
+}
+function upd(id, k, v) { const p = person(id); p[k] = v.trim ? v.trim() : v; save(); if (k === "name") render(); }
+function setBday(id) {
+  const p = person(id);
+  const d = +document.getElementById("bd").value, m = +document.getElementById("bm").value, y = +document.getElementById("by").value;
+  if (d >= 1 && d <= 31 && m >= 1) p.bday = String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"); else p.bday = "";
+  p.byear = y > 1900 && y < 2100 ? y : null;
+  save();
+}
+function addIdea(pid) {
+  const t = document.getElementById("ni").value.trim(); if (!t) return;
+  let link = document.getElementById("nl").value.trim();
+  if (link && !/^https?:\/\//i.test(link)) link = "https://" + link;
+  db.ideas.unshift({ id: uid(), personId: pid, text: t, link, listIds: [], status: "idea", birthday: false });
+  save(); render();
+}
+function toggleTag(iid, tag) {
+  const i = db.ideas.find(x => x.id === iid);
+  if (tag === "birthday") i.birthday = !i.birthday;
+  else i.listIds = i.listIds.includes(tag) ? i.listIds.filter(x => x !== tag) : i.listIds.concat(tag);
+  save(); render();
+}
+function cycle(iid) { const i = db.ideas.find(x => x.id === iid); i.status = nextStatus[i.status]; save(); render(); }
+function delIdea(iid) { if (!confirm("Diese Idee löschen?")) return; db.ideas = db.ideas.filter(x => x.id !== iid); save(); render(); }
+function delPerson(id) {
+  if (!confirm("Person und alle Ideen löschen?")) return;
+  db.people = db.people.filter(p => p.id !== id); db.ideas = db.ideas.filter(i => i.personId !== id);
+  db.lists.forEach(l => delete l.entries[id]);
+  save(); view.stack = []; render();
+}
+
+function listsView() {
+  return `<div class="card"><label>Neue Liste (z. B. „Weihnachten 2026“)</label>
+    <input id="nlist" placeholder="Listenname" autocomplete="off"><button class="btn" onclick="addList()">Liste anlegen</button></div>` +
+    (db.lists.length ? db.lists.map(l => {
+      const ents = Object.values(l.entries);
+      const g = ents.filter(x => x === "gift").length, c = ents.filter(x => x === "card").length;
+      return `<div class="card tap" onclick="push('list','${l.id}')"><div class="row"><div class="grow"><b>${esc(l.name)}</b>
+        <div class="sub">${g} Geschenk${g===1?"":"e"} · ${c} Karte${c===1?"":"n"}</div></div><span class="sub">›</span></div></div>`;
+    }).join("") : `<div class="empty">Noch keine Listen.</div>`);
+}
+function addList() {
+  const n = document.getElementById("nlist").value.trim(); if (!n) return;
+  const l = { id: uid(), name: n, entries: {} }; db.lists.push(l); save(); push("list", l.id);
+}
+
+function listView(id) {
+  const l = db.lists.find(x => x.id === id);
+  const ppl = [...db.people].sort((a, b) => a.name.localeCompare(b.name));
+  if (!ppl.length) return `<div class="empty">Lege zuerst Personen an.</div>`;
+  const body = ppl.map(p => {
+    const e = l.entries[p.id] || "none";
+    let extra = "";
+    if (e === "gift") {
+      const ideas = db.ideas.filter(i => i.personId === p.id);
+      extra = ideas.length ? ideas.map(i => {
+        const on = i.listIds.includes(id);
+        return `<div class="row" style="margin-top:8px"><span class="chip ${on?"on":""}" onclick="toggleTag('${i.id}','${id}')">${on?"✓ ":""}${esc(i.text)}</span>
+          ${on ? `<span class="badge ${i.status}" onclick="cycle('${i.id}')">${statusLabel[i.status]}</span>` : ""}</div>`;
+      }).join("") : `<div class="sub" style="margin-top:6px">Noch keine Ideen für ${esc(p.name)}.</div>`;
+    }
+    return `<div class="card"><div class="row"><b class="grow tap" onclick="push('person','${p.id}')">${esc(p.name)}</b></div>
+      <div class="seg" style="margin-top:8px">
+        ${["none","card","gift"].map(k => `<button class="${e===k?"on":""}" onclick="setEntry('${id}','${p.id}','${k}')">${{none:"–",card:"Karte",gift:"Geschenk"}[k]}</button>`).join("")}
+      </div>${extra}</div>`;
+  }).join("");
+  return `<div class="sub" style="margin-bottom:10px">Pro Person: nichts, nur eine Karte oder ein Geschenk. Bei „Geschenk“ tippst du Ideen an, die du in Betracht ziehst, und dann auf das Status-Label (Idee → Geplant → Gekauft).</div>${body}
+    <div style="margin-top:20px"><button class="btn danger" onclick="delList('${id}')">Liste löschen</button></div>`;
+}
+function setEntry(lid, pid, k) {
+  const l = db.lists.find(x => x.id === lid);
+  if (k === "none") delete l.entries[pid]; else l.entries[pid] = k;
+  save(); render();
+}
+function delList(id) {
+  if (!confirm("Diese Liste löschen?")) return;
+  db.lists = db.lists.filter(l => l.id !== id); db.ideas.forEach(i => i.listIds = i.listIds.filter(x => x !== id));
+  save(); view.stack = []; render();
+}
+
+function moreView() {
+  return `<div class="card"><b>Geburtstags-Erinnerung</b>
+    <p class="sub">Web-Apps können auf dem iPhone bei geschlossener App nicht zuverlässig benachrichtigen. Stattdessen: Kalenderdatei exportieren und auf dem iPhone öffnen. Jeder Geburtstag wird ein jährlicher Termin mit Erinnerung 4 Wochen vorher.</p>
+    <button class="btn" onclick="exportIcs()">Geburtstage exportieren (.ics)</button></div>
+  <div class="card"><b>Backup</b>
+    <p class="sub">Alle Daten liegen nur auf diesem Handy, in diesem Browser. Mach ab und zu ein Backup.</p>
+    <button class="btn ghost" onclick="exportJson()">Backup exportieren</button>
+    <p></p><label>Backup einspielen</label><input type="file" accept="application/json,.json" onchange="importJson(this)"></div>`;
+}
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function exportJson() { download("geschenkideen-backup.json", JSON.stringify(db, null, 1), "application/json"); }
+function importJson(inp) {
+  const f = inp.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (!d.people || !d.ideas || !d.lists) throw new Error("Kein gültiges Backup");
+      if (!confirm("Alle aktuellen Daten durch dieses Backup ersetzen?")) return;
+      db = d; save(); view = { tab: "upcoming", stack: [] }; render();
+    } catch (e) { alert("Import fehlgeschlagen: " + e.message); }
+  };
+  r.readAsText(f);
+}
+function exportIcs() {
+  const ppl = db.people.filter(p => p.bday);
+  if (!ppl.length) { alert("Noch keine Geburtstage zum Exportieren."); return; }
+  const y = new Date().getFullYear();
+  const pad = n => String(n).padStart(2, "0");
+  const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//GiftIdeas//EN","CALSCALE:GREGORIAN"];
+  ppl.forEach(p => {
+    const [m, d] = p.bday.split("-").map(Number);
+    const start = `${y}${pad(m)}${pad(d)}`;
+    const nd = new Date(y, m - 1, d + 1); const end = `${nd.getFullYear()}${pad(nd.getMonth()+1)}${pad(nd.getDate())}`;
+    lines.push("BEGIN:VEVENT", `UID:gift-${p.id}@giftideas`, `DTSTAMP:${y}0101T000000Z`,
+      `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${end}`, "RRULE:FREQ=YEARLY",
+      `SUMMARY:🎂 Geburtstag ${p.name.replace(/[,;\\]/g, " ")}`,
+      "BEGIN:VALARM", "TRIGGER:-P28D", "ACTION:DISPLAY", `DESCRIPTION:Geschenkideen für ${p.name.replace(/[,;\\]/g, " ")}`, "END:VALARM",
+      "END:VEVENT");
+  });
+  lines.push("END:VCALENDAR");
+  download("geburtstage.ics", lines.join("\r\n"), "text/calendar");
+}
+
+render();
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
